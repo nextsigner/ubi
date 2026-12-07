@@ -45,6 +45,13 @@ ApplicationWindow {
     property bool llego: false
     property int repeticiones: 0
 
+    // Simulación de viaje (sin moverse): un colectivo de mentira va hacia el destino
+    property bool modoSimular: false   // esperando que se toque el destino
+    property bool simulando: false
+    property real simLat: 0
+    property real simLon: 0
+    property string mensajeSim: ""
+
     readonly property int maxLugares: 8
     readonly property real precisionMinima: 150   // metros: con peor precisión no se avisa
 
@@ -72,7 +79,7 @@ ApplicationWindow {
             if (c.status === Component.Ready) {
                 let o = c.createObject(app)
                 if (o) {
-                    o.fix.connect(app.procesarPosicion)
+                    o.fix.connect(app.posicionReal)
                     gpsObj = o
                     return
                 }
@@ -103,6 +110,13 @@ ApplicationWindow {
         }
     }
 
+    Timer {
+        id: tSim
+        interval: 1000
+        repeat: true
+        onTriggered: app.pasoSimulacion()
+    }
+
     // Baja el brillo durante el viaje para ahorrar batería
     Timer {
         id: tBrillo
@@ -120,7 +134,7 @@ ApplicationWindow {
         }
     }
 
-    onVistaChanged: esperandoCaptura = 0
+    onVistaChanged: { esperandoCaptura = 0; modoSimular = false }
 
     Component.onCompleted: {
         cargar()
@@ -189,6 +203,60 @@ ApplicationWindow {
         return { lat: lat, lon: lon }
     }
 
+    // Posiciones del GPS de verdad (se ignoran mientras se simula)
+    function posicionReal(lat, lon, prec, vel) {
+        if (simulando) return
+        procesarPosicion(lat, lon, prec, vel)
+    }
+
+    function tocarLugar(i) {
+        if (modoSimular) iniciarSimulacion(i)
+        else iniciarViaje(i)
+    }
+
+    // Arranca desde donde estoy; si no hay GPS, desde otro lugar guardado
+    function iniciarSimulacion(i) {
+        modoSimular = false
+        let origen = null
+        if (posActual) origen = { lat: posActual.lat, lon: posActual.lon, nombre: "donde estás" }
+        else {
+            for (let k = 0; k < lugares.length; k++)
+                if (k !== i) { origen = lugares[k]; break }
+        }
+        if (!origen) {
+            mensajeSim = "Para simular hace falta GPS o otro lugar guardado como salida."
+            return
+        }
+        let d = metros(origen.lat, origen.lon, lugares[i].lat, lugares[i].lon)
+        if (d <= lugares[i].radio * 1.2) {
+            mensajeSim = "Estás muy cerca de " + lugares[i].nombre + " para simular el viaje."
+            return
+        }
+        mensajeSim = ""
+        simLat = origen.lat
+        simLon = origen.lon
+        simulando = true
+        iniciarViaje(i)
+        tSim.start()
+    }
+
+    function pasoSimulacion() {
+        if (destino < 0 || llego) { tSim.stop(); return }
+        let l = lugares[destino]
+        let d = metros(simLat, simLon, l.lat, l.lon)
+        // Lejos va rápido; en los últimos 3 radios va a 108 km/h para ver los avisos
+        let paso = d > l.radio * 3 ? Math.max(150, (d - l.radio * 3) / 8) : 30
+        if (paso >= d) {
+            simLat = l.lat
+            simLon = l.lon
+        } else {
+            let f = paso / d
+            simLat = simLat + (l.lat - simLat) * f
+            simLon = simLon + (l.lon - simLon) * f
+        }
+        procesarPosicion(simLat, simLon, 5, paso * 3.6)
+    }
+
     function procesarPosicion(lat, lon, prec, vel) {
         precision = prec
         velocidad = vel
@@ -252,6 +320,8 @@ ApplicationWindow {
     }
 
     function terminarViaje() {
+        tSim.stop()
+        simulando = false
         if (alarma) pararAlarma()
         tBrillo.stop()
         destino = -1
@@ -446,10 +516,10 @@ ApplicationWindow {
                     Accessible.role: Accessible.Button
                     Accessible.name: "Viajar a " + lugar.nombre + ", a " + app.textoDist(app.distanciaA(index))
                     Accessible.focusable: true
-                    Accessible.onPressAction: app.iniciarViaje(index)
+                    Accessible.onPressAction: app.tocarLugar(index)
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: app.iniciarViaje(fila.index)
+                        onClicked: app.tocarLugar(fila.index)
                     }
                     Column {
                         id: colFila
@@ -492,6 +562,23 @@ ApplicationWindow {
                 visible: app.lugares.length < app.maxLugares
                 texto: "AGREGAR CON COORDENADAS"
                 onClick: app.abrirEditor(-1)
+            }
+
+            Boton {
+                visible: app.lugares.length > 0
+                texto: app.modoSimular ? "Tocá arriba el lugar de destino\n(o acá para cancelar)" : "SIMULAR UN VIAJE"
+                principal: app.modoSimular
+                onClick: {
+                    app.mensajeSim = ""
+                    app.modoSimular = !app.modoSimular
+                    if (app.modoSimular) app.decir("Tocá el lugar donde te querés bajar")
+                }
+            }
+
+            Texto {
+                visible: app.mensajeSim !== ""
+                text: app.mensajeSim
+                color: "#ffd400"
             }
 
             Boton {
@@ -673,7 +760,7 @@ ApplicationWindow {
             spacing: app.fs * 0.5
 
             Texto {
-                text: app.alarma ? "¡BAJATE!" : (app.llego ? "Llegaste a" : "Viajando a")
+                text: app.alarma ? "¡BAJATE!" : (app.llego ? "Llegaste a" : (app.simulando ? "SIMULANDO viaje a" : "Viajando a"))
                 color: app.alarma ? "black" : "white"
                 font.pixelSize: app.alarma ? app.fs * 2.4 : app.fs
             }
