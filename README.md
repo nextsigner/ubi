@@ -7,6 +7,9 @@ App QML para [Runik](https://github.com/nextsigner/runik) que avisa cuándo baja
 - Cuando faltan 2,5 veces la distancia de aviso, vibra corto y dice cuánto falta.
 - Al llegar a la distancia de aviso (500 m por defecto), vibra fuerte y dice "Bajate" cada 5 segundos hasta que tocás **LISTO, YA ME BAJO**.
 
+- Si no te bajaste y el colectivo sigue, se da cuenta de que te pasaste (estuviste cerca y ahora te alejás a más de 12 km/h): pantalla **¡TE PASASTE!**, vibra y dice a cuánta distancia quedaste cada 12 segundos hasta que tocás **ENTENDIDO**. Después lo sigue diciendo cada 500 m más.
+- **SIMULAR UN VIAJE**: un colectivo de mentira sale desde donde estás, pasa por el lugar elegido y sigue de largo. Si tocás **LISTO, YA ME BAJO**, simula que te bajaste; si no, prueba el aviso de "te pasaste".
+
 No muestra mapas, locales ni líneas de colectivo: solo tus lugares.
 
 ## Cómo cargar un lugar
@@ -17,3 +20,13 @@ No muestra mapas, locales ni líneas de colectivo: solo tus lugares.
 Dejá la app abierta: la pantalla no se apaga y baja el brillo sola a los 20 segundos (tocala para verla). Android frena el GPS de las apps que quedan detrás.
 
 Necesita una versión de Runik con el objeto `dispositivo` y QtPositioning (ver `DISPOSITIVO.md` en Runik).
+
+## Accesibilidad (modo exploración, igual que hegel)
+`Exploracion.qml` es la capa de exploración de hegel adaptada. Con **TalkBack** prendido está siempre activa
+(Runik le pasa el dedo con `accesibilidad.exploracionPropia`); sin TalkBack se prende con **MODO EXPLORACIÓN**.
+- **Un dedo**: dice qué hay debajo (un marco naranja lo muestra y arriba aparece lo que se dijo).
+- **Doble toque**: activa lo que se dijo.
+- **Dos dedos arriba / abajo**: desplaza la pantalla.
+- **Distancia de aviso**: deslizar rápido arriba / abajo la sube o la baja de a 100 m.
+
+Cada control tiene `property string voz` y `function activar()`.
