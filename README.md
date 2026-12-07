@@ -21,12 +21,13 @@ Dejá la app abierta: la pantalla no se apaga y baja el brillo sola a los 20 seg
 
 Necesita una versión de Runik con el objeto `dispositivo` y QtPositioning (ver `DISPOSITIVO.md` en Runik).
 
-## Accesibilidad (modo exploración, igual que hegel)
-`Exploracion.qml` es la capa de exploración de hegel adaptada. Con **TalkBack** prendido está siempre activa
-(Runik le pasa el dedo con `accesibilidad.exploracionPropia`); sin TalkBack se prende con **MODO EXPLORACIÓN**.
-- **Un dedo**: dice qué hay debajo (un marco naranja lo muestra y arriba aparece lo que se dijo).
+## Accesibilidad: pensada para usarla sin mirar
+Pantalla completa, todo negro con bordes blancos de 1 px y texto blanco, sin textos explicativos.
+El **modo exploración** (`Exploracion.qml`, el de hegel adaptado) está siempre activo, con o sin TalkBack
+(con TalkBack, Runik le pasa el dedo con `accesibilidad.exploracionPropia`):
+- **Un dedo**: dice qué hay debajo (un marco blanco lo muestra).
 - **Doble toque**: activa lo que se dijo.
 - **Dos dedos arriba / abajo**: desplaza la pantalla.
-- **Distancia de aviso**: deslizar rápido arriba / abajo la sube o la baja de a 100 m.
+- **Distancia de aviso**: deslizar rápido arriba / abajo sobre el número la sube o la baja de a 100 m.
 
 Cada control tiene `property string voz` y `function activar()`.

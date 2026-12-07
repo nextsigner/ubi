@@ -9,13 +9,15 @@ import QtCore
 // Si te pasaste, te avisa a cuánta distancia quedaste.
 // Necesita Runik con el objeto "dispositivo" y QtPositioning (ver DISPOSITIVO.md de Runik).
 //
-// Accesibilidad: modo exploración igual que hegel (Exploracion.qml). Con TalkBack
-// está siempre activo; sin TalkBack se prende con el botón MODO EXPLORACIÓN.
+// Pensada para usarla sin mirar: modo exploración siempre activo, igual que hegel
+// (Exploracion.qml): un dedo dice qué hay debajo, doble toque activa, dos dedos desplazan.
 // Cada control tiene "property string voz" y "function activar()".
+// Todo negro, bordes blancos de 1 px y texto blanco, sin textos explicativos.
 
 ApplicationWindow {
     id: app
     visible: true
+    visibility: Window.FullScreen
     width: 420
     height: 860
     color: "black"
@@ -28,7 +30,6 @@ ApplicationWindow {
     property bool hayDispositivo: typeof dispositivo !== "undefined"
     property bool hayVoz: typeof accesibilidad !== "undefined"
     readonly property bool hayTalkback: hayVoz && accesibilidad.talkback === true
-    readonly property bool modoExploracion: hayTalkback || datos.exploracion
 
     property var lugares: []
     property int vista: 0          // 0 lista, 1 editar, 2 viaje
@@ -72,13 +73,12 @@ ApplicationWindow {
     readonly property int maxLugares: 8
     readonly property real precisionMinima: 150   // metros: con peor precisión no se avisa
 
-    readonly property bool fondoClaro: vista === 2 && (alarma || pasado)
+    readonly property bool alerta: vista === 2 && (alarma || pasado)
 
     Settings {
         id: datos
         category: "ubi"
         property string lugaresJson: "[]"
-        property bool exploracion: false
     }
 
     // El GPS está en Gps.qml: si falla, ubi abre igual y avisa
@@ -155,7 +155,7 @@ ApplicationWindow {
     Timer {
         id: tBrillo
         interval: 20000
-        onTriggered: if (app.vista === 2 && !app.fondoClaro) app.ponerBrillo(0.03)
+        onTriggered: if (app.vista === 2 && !app.alerta) app.ponerBrillo(0.03)
     }
 
     onClosing: (close) => {
@@ -175,14 +175,15 @@ ApplicationWindow {
         crearGps()
         if (hayDispositivo && dispositivo.ubicacion !== 1)
             Qt.callLater(function() { dispositivo.pedirUbicacion() })
-        if (modoExploracion) tSaludo.start()
+        tSaludo.start()
     }
 
     Timer {
         id: tSaludo
         interval: 1200
-        onTriggered: app.hablar("ubi. Pasá el dedo para escuchar qué hay en la pantalla. Doble toque para activar. "
-                                + "Para ver más abajo, arrastrá con dos dedos.")
+        onTriggered: app.hablar("ubi. Pasá el dedo para escuchar qué hay. Doble toque para activar. "
+                                + "Dos dedos para ver más abajo."
+                                + (app.hayDispositivo ? "" : " Atención: esta versión de Runik no puede vibrar."))
     }
 
     // ---------- Funciones ----------
@@ -205,7 +206,6 @@ ApplicationWindow {
     function vibrarPatron(p) { if (hayDispositivo) dispositivo.vibrarPatron(p) }
     // Habla por el mejor medio: con TalkBack lo lee TalkBack, si no la voz de Runik
     function hablar(t) {
-        exploracion.dicho = t
         console.log("ubi voz: " + t)
         if (hayTalkback) { accesibilidad.anunciar(t); return }
         if (hayVoz) accesibilidad.decir(t)
@@ -444,7 +444,7 @@ ApplicationWindow {
     }
 
     function despertarPantalla() {
-        if (vista === 2 && !fondoClaro) {
+        if (vista === 2 && !alerta) {
             ponerBrillo(-1)
             tBrillo.restart()
         }
@@ -460,10 +460,9 @@ ApplicationWindow {
     function capturarEnEditor() {
         editor.lat = posActual.lat
         editor.lon = posActual.lon
-        editor.mensaje = "Ubicación tomada" + (precision >= 0 ? " (precisión " + Math.round(precision) + " m)" : "")
-                + ". Cambiale el nombre y tocá GUARDAR."
         vibrar(300)
-        hablar("Ubicación tomada. Cambiale el nombre y tocá guardar.")
+        hablar("Ubicación tomada" + (precision >= 0 ? ", precisión " + Math.round(precision) + " metros" : "")
+               + ". Podés cambiar el nombre y después tocá guardar.")
     }
 
     function pedirCaptura(modo) {
@@ -495,7 +494,6 @@ ApplicationWindow {
         editor.lon = l ? l.lon : NaN
         editor.radio = l ? l.radio : 500
         editor.confirmarBorrar = false
-        editor.mensaje = ""
         editor.contentY = 0
         tfCoords.text = ""
         vista = 1
@@ -507,35 +505,34 @@ ApplicationWindow {
         hablar("Avisar a " + editor.radio + " metros")
     }
 
-    // ---------- Componentes ----------
+    // ---------- Componentes (todo negro, borde blanco de 1 px, texto blanco) ----------
 
     component Boton: Rectangle {
         id: b
         property string texto: ""
         property string nombreAccesible: texto.replace(/\n/g, ". ")
-        property bool principal: false
         property bool habilitado: true
+        property real tamTexto: app.fs
         // Modo exploración
-        property string voz: nombreAccesible + (habilitado ? ", botón" : ", botón deshabilitado")
+        property string voz: nombreAccesible + (habilitado ? ", botón" : ", botón. Ahora no se puede usar")
         function activar() {
             if (b.habilitado) b.click()
             else app.hablar(b.nombreAccesible + ". Ahora no se puede usar")
         }
         signal click()
         width: parent ? parent.width : 300
-        height: Math.max(app.fs * 2.4, txtB.contentHeight + app.fs)
-        radius: app.fs * 0.4
-        color: principal ? "white" : "black"
-        border.color: habilitado ? "white" : "#666"
-        border.width: 4
-        opacity: habilitado ? 1 : 0.5
+        height: Math.max(app.fs * 2.6, txtB.contentHeight + app.fs)
+        radius: app.fs * 0.3
+        color: "black"
+        border.color: "white"
+        border.width: 1
         Text {
             id: txtB
             anchors.centerIn: parent
             width: parent.width - app.fs
             text: b.texto
-            color: b.principal ? "black" : "white"
-            font.pixelSize: app.fs
+            color: "white"
+            font.pixelSize: b.tamTexto
             font.bold: true
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
@@ -550,12 +547,31 @@ ApplicationWindow {
         }
     }
 
-    component Texto: Text {
+    // Recuadro con información (no es un botón): dice "voz" al pasar el dedo
+    component Info: Rectangle {
+        id: inf
+        property string texto: ""
+        property string voz: texto.replace(/\n/g, ". ")
+        property real tamTexto: app.fs
         width: parent ? parent.width : 300
-        color: "white"
-        font.pixelSize: app.fs
-        font.bold: true
-        wrapMode: Text.WordWrap
+        height: Math.max(app.fs * 2.2, txtI.contentHeight + app.fs)
+        radius: app.fs * 0.3
+        color: "black"
+        border.color: "white"
+        border.width: 1
+        Text {
+            id: txtI
+            anchors.centerIn: parent
+            width: parent.width - app.fs
+            text: inf.texto
+            color: "white"
+            font.pixelSize: inf.tamTexto
+            font.bold: true
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+        }
+        Accessible.role: Accessible.StaticText
+        Accessible.name: inf.voz
     }
 
     component Campo: TextField {
@@ -571,13 +587,13 @@ ApplicationWindow {
         color: "white"
         font.pixelSize: app.fs
         font.bold: true
-        placeholderTextColor: "#999"
-        padding: app.fs * 0.4
+        placeholderTextColor: "white"
+        padding: app.fs * 0.5
         Accessible.name: nombreCampo
         background: Rectangle {
             color: "black"
             border.color: "white"
-            border.width: 3
+            border.width: 1
             radius: app.fs * 0.3
         }
     }
@@ -601,48 +617,28 @@ ApplicationWindow {
                 x: app.margen
                 y: app.margen
                 width: parent.width - app.margen * 2
-                spacing: app.fs * 0.6
+                spacing: app.fs * 0.5
 
-                Texto {
-                    text: "UBI"
-                    font.pixelSize: app.fs * 2
-                    horizontalAlignment: Text.AlignHCenter
-                    property string voz: "ubi, avisos para bajarte del colectivo"
-                }
-
-                Texto {
-                    text: {
-                        if (app.sinGps)
-                            return "El GPS no cargó: " + app.errorGps
-                                    + (app.hayDispositivo && dispositivo.fuentesGps !== undefined
-                                       ? "\nFuentes de GPS: " + (dispositivo.fuentesGps.length ? dispositivo.fuentesGps.join(", ") : "ninguna") : "")
-                        if (app.hayDispositivo && dispositivo.ubicacion === 2)
-                            return "Sin permiso de ubicación"
-                        if (!app.posActual)
-                            return app.gpsConError
-                                    ? "El GPS no responde. Revisá que la ubicación esté prendida."
-                                    : "Buscando GPS…"
-                        return "GPS listo" + (app.precision >= 0 ? " (precisión " + Math.round(app.precision) + " m)" : "")
+                Info {
+                    texto: {
+                        if (app.sinGps) return "Sin GPS"
+                        if (app.hayDispositivo && dispositivo.ubicacion === 2) return "Sin permiso de GPS"
+                        if (!app.posActual) return app.gpsConError ? "GPS apagado" : "Buscando GPS"
+                        return "GPS ±" + Math.round(app.precision) + " m"
                     }
-                    color: app.posActual ? "white" : "#ffd400"
+                    voz: {
+                        if (app.sinGps) return "El GPS no cargó: " + app.errorGps
+                        if (app.hayDispositivo && dispositivo.ubicacion === 2) return "Sin permiso de ubicación. Activalo en los ajustes de Android"
+                        if (!app.posActual) return app.gpsConError ? "El GPS no responde. Revisá que la ubicación esté prendida" : "Buscando el GPS"
+                        return "GPS listo, precisión " + Math.round(app.precision) + " metros"
+                    }
                 }
 
                 Boton {
                     visible: app.hayDispositivo && dispositivo.ubicacion !== 1
-                    texto: "DAR PERMISO DE UBICACIÓN"
+                    texto: "PERMISO DE GPS"
+                    nombreAccesible: "Dar permiso de ubicación"
                     onClick: dispositivo.pedirUbicacion()
-                }
-
-                Texto {
-                    visible: !app.hayDispositivo
-                    text: "Esta versión de Runik no puede vibrar. Actualizá Runik."
-                    color: "#ffd400"
-                }
-
-                Texto {
-                    text: app.lugares.length === 0
-                          ? "Todavía no hay lugares. Agregá el primero."
-                          : (app.modoSimular ? "Tocá el lugar para simular el viaje:" : "Tocá el lugar donde te vas a bajar:")
                 }
 
                 Repeater {
@@ -658,10 +654,10 @@ ApplicationWindow {
                         function activar() { app.tocarLugar(fila.index) }
                         width: col0.width
                         height: colFila.height + app.fs
-                        radius: app.fs * 0.4
+                        radius: app.fs * 0.3
                         color: "black"
                         border.color: "white"
-                        border.width: 4
+                        border.width: 1
                         Accessible.role: Accessible.Button
                         Accessible.name: voz
                         Accessible.focusable: true
@@ -676,24 +672,32 @@ ApplicationWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - app.fs * 1.5 - btnEditar.width
                             spacing: app.fs * 0.2
-                            Texto {
+                            Text {
+                                width: parent.width
                                 text: fila.lugar.nombre
+                                color: "white"
                                 font.pixelSize: app.fs * 1.2
+                                font.bold: true
+                                wrapMode: Text.WordWrap
                             }
-                            Texto {
-                                text: app.posActual ? "a " + app.textoDist(app.distanciaA(fila.index)) : "aviso a " + fila.lugar.radio + " m"
-                                font.pixelSize: app.fs * 0.85
-                                color: "#ddd"
+                            Text {
+                                width: parent.width
+                                visible: app.posActual !== null
+                                text: app.textoDist(app.distanciaA(fila.index))
+                                color: "white"
+                                font.pixelSize: app.fs * 0.9
+                                font.bold: true
                             }
                         }
                         Boton {
                             id: btnEditar
                             width: app.fs * 3.6
-                            height: app.fs * 1.8
+                            height: app.fs * 2
                             anchors.right: parent.right
                             anchors.rightMargin: app.fs * 0.4
                             anchors.verticalCenter: parent.verticalCenter
                             texto: "Editar"
+                            tamTexto: app.fs * 0.85
                             nombreAccesible: "Editar " + fila.lugar.nombre
                             onClick: app.abrirEditor(fila.index)
                         }
@@ -702,22 +706,28 @@ ApplicationWindow {
 
                 Boton {
                     visible: app.lugares.length < app.maxLugares
-                    texto: app.textoCaptura(1)
-                    principal: app.esperandoCaptura !== 1
+                    texto: app.esperandoCaptura === 1
+                           ? "ESPERANDO GPS" + (app.precision >= 0 ? " ±" + Math.round(app.precision) + " m" : "")
+                           : "GUARDAR DONDE ESTOY"
+                    nombreAccesible: app.esperandoCaptura === 1
+                                     ? "Esperando el GPS para guardar este lugar. Doble toque para cancelar"
+                                     : "Guardar donde estoy ahora como un lugar nuevo"
                     onClick: app.pedirCaptura(1)
                 }
 
                 Boton {
                     visible: app.lugares.length < app.maxLugares
                     texto: "AGREGAR CON COORDENADAS"
+                    nombreAccesible: "Agregar un lugar escribiendo o pegando sus coordenadas"
                     onClick: app.abrirEditor(-1)
                 }
 
                 Boton {
                     visible: app.lugares.length > 0
-                    texto: app.modoSimular ? "Tocá arriba el lugar de destino\n(o acá para cancelar)" : "SIMULAR UN VIAJE"
-                    nombreAccesible: app.modoSimular ? "Cancelar la simulación" : "Simular un viaje"
-                    principal: app.modoSimular
+                    texto: app.modoSimular ? "CANCELAR SIMULACIÓN" : "SIMULAR UN VIAJE"
+                    nombreAccesible: app.modoSimular
+                                     ? "Cancelar la simulación"
+                                     : "Simular un viaje. Después elegí el lugar donde te querés bajar"
                     onClick: {
                         app.mensajeSim = ""
                         app.modoSimular = !app.modoSimular
@@ -725,36 +735,12 @@ ApplicationWindow {
                     }
                 }
 
-                Texto {
-                    visible: app.mensajeSim !== ""
-                    text: app.mensajeSim
-                    color: "#ffd400"
-                }
-
                 Boton {
                     texto: "PROBAR VIBRACIÓN"
+                    nombreAccesible: "Probar la vibración"
                     onClick: {
                         app.vibrarPatron([0, 800, 300, 800])
-                        app.hablar("Así te voy a avisar")
-                    }
-                }
-
-                Boton {
-                    texto: app.hayTalkback ? "MODO EXPLORACIÓN: SÍ (TalkBack)"
-                                           : (datos.exploracion ? "MODO EXPLORACIÓN: SÍ" : "MODO EXPLORACIÓN: NO")
-                    nombreAccesible: app.hayTalkback
-                                     ? "Modo exploración activado por TalkBack"
-                                     : (datos.exploracion ? "Modo exploración activado. Doble toque para desactivarlo"
-                                                          : "Modo exploración desactivado. Tocá para activarlo")
-                    onClick: {
-                        if (app.hayTalkback) {
-                            app.hablar("Con TalkBack prendido, el modo exploración queda siempre activo")
-                            return
-                        }
-                        datos.exploracion = !datos.exploracion
-                        app.hablar(datos.exploracion
-                                   ? "Modo exploración activado. Pasá el dedo para escuchar qué hay. Doble toque para activar. Dos dedos para desplazar"
-                                   : "Modo exploración desactivado")
+                        app.hablar(app.hayDispositivo ? "Así te voy a avisar" : "Esta versión de Runik no puede vibrar")
                     }
                 }
             }
@@ -773,7 +759,6 @@ ApplicationWindow {
             property real lon: NaN
             property int radio: 500
             property bool confirmarBorrar: false
-            property string mensaje: ""
             property bool tieneUbicacion: !isNaN(lat) && !isNaN(lon)
 
             Column {
@@ -781,112 +766,80 @@ ApplicationWindow {
                 x: app.margen
                 y: app.margen
                 width: parent.width - app.margen * 2
-                spacing: app.fs * 0.6
+                spacing: app.fs * 0.5
 
-                Texto {
-                    text: app.editIndex >= 0 ? "Editar lugar" : "Nuevo lugar"
-                    font.pixelSize: app.fs * 1.4
-                }
-
-                Texto { text: "Nombre:" }
                 Campo {
                     id: tfNombre
                     nombreCampo: "nombre del lugar"
-                    placeholderText: "Ej.: Puente La Noria"
-                }
-
-                Texto {
-                    text: editor.tieneUbicacion
-                          ? "Ubicación: " + editor.lat.toFixed(5) + ", " + editor.lon.toFixed(5)
-                          : "Ubicación: falta"
-                    property string voz: editor.tieneUbicacion ? "Ubicación cargada" : "Falta la ubicación"
-                    color: editor.tieneUbicacion ? "white" : "#ffd400"
+                    placeholderText: "Nombre"
                 }
 
                 Boton {
-                    texto: app.textoCaptura(2)
+                    texto: app.esperandoCaptura === 2
+                           ? "ESPERANDO GPS" + (app.precision >= 0 ? " ±" + Math.round(app.precision) + " m" : "")
+                           : (editor.tieneUbicacion ? "UBICACIÓN ✓" : "USAR DONDE ESTOY")
+                    nombreAccesible: app.esperandoCaptura === 2
+                                     ? "Esperando el GPS. Doble toque para cancelar"
+                                     : (editor.tieneUbicacion ? "Ubicación cargada. Doble toque para cambiarla por donde estás ahora"
+                                                              : "Falta la ubicación. Doble toque para usar donde estás ahora")
                     onClick: app.pedirCaptura(2)
                 }
 
-                Texto {
-                    text: "O pegá las coordenadas de Google Maps:"
-                    font.pixelSize: app.fs * 0.85
-                }
                 Campo {
                     id: tfCoords
                     nombreCampo: "coordenadas"
-                    placeholderText: "-34.6037, -58.3816"
+                    placeholderText: "Coordenadas"
                     inputMethodHints: Qt.ImhNoPredictiveText
                     onTextChanged: {
                         let c = app.parsearCoordenadas(text)
                         if (c) {
                             editor.lat = c.lat
                             editor.lon = c.lon
-                            editor.mensaje = "Coordenadas leídas"
                         }
                     }
                 }
                 Boton {
                     visible: typeof clipboard !== "undefined"
                     texto: "PEGAR"
-                    nombreAccesible: "Pegar coordenadas"
+                    nombreAccesible: "Pegar coordenadas copiadas de Google Maps"
                     onClick: {
                         tfCoords.text = clipboard.getText()
-                        if (!app.parsearCoordenadas(tfCoords.text)) {
-                            editor.mensaje = "No encontré coordenadas en lo que copiaste"
-                            app.hablar(editor.mensaje)
-                        } else {
-                            app.hablar("Coordenadas leídas")
-                        }
+                        app.hablar(app.parsearCoordenadas(tfCoords.text)
+                                   ? "Coordenadas leídas" : "No encontré coordenadas en lo que copiaste")
                     }
                 }
 
-                Texto {
-                    visible: editor.mensaje !== ""
-                    text: editor.mensaje
-                    color: "#ffd400"
-                    font.pixelSize: app.fs * 0.85
-                }
-
-                Texto { text: "Avisarme a esta distancia:" }
                 Row {
                     width: col1.width
                     spacing: app.fs * 0.4
                     Boton {
                         width: app.fs * 2.6
                         texto: "−"
-                        nombreAccesible: "Menos distancia"
+                        nombreAccesible: "Avisar más cerca, ahora " + editor.radio + " metros"
                         onClick: app.cambiarRadio(-100)
                     }
-                    Texto {
+                    Info {
                         width: col1.width - app.fs * 6
-                        height: app.fs * 2.4
-                        text: editor.radio + " m"
-                        font.pixelSize: app.fs * 1.3
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        property string voz: "Avisar a " + editor.radio + " metros. Deslizá hacia arriba o hacia abajo para cambiarlo"
+                        height: app.fs * 2.6
+                        texto: editor.radio + " m"
+                        tamTexto: app.fs * 1.2
+                        voz: "Avisar a " + editor.radio + " metros. Deslizá hacia arriba o hacia abajo para cambiarlo"
                         function subir() { app.cambiarRadio(100) }
                         function bajar() { app.cambiarRadio(-100) }
-                        Accessible.name: "Distancia de aviso " + editor.radio + " metros"
                     }
                     Boton {
                         width: app.fs * 2.6
                         texto: "+"
-                        nombreAccesible: "Más distancia"
+                        nombreAccesible: "Avisar más lejos, ahora " + editor.radio + " metros"
                         onClick: app.cambiarRadio(100)
                     }
-                }
-                Texto {
-                    text: "Un colectivo a 40 km/h recorre unos 100 m cada 9 segundos."
-                    font.pixelSize: app.fs * 0.7
-                    color: "#bbb"
                 }
 
                 Boton {
                     texto: "GUARDAR"
-                    principal: true
                     habilitado: tfNombre.text.trim() !== "" && editor.tieneUbicacion
+                    nombreAccesible: habilitado ? "Guardar " + tfNombre.text.trim()
+                                     : (tfNombre.text.trim() === "" ? "Guardar. Falta el nombre" : "Guardar. Falta la ubicación")
                     onClick: {
                         let l = app.lugares.slice()
                         let nuevo = { nombre: tfNombre.text.trim(), lat: editor.lat, lon: editor.lon, radio: editor.radio }
@@ -900,11 +853,12 @@ ApplicationWindow {
 
                 Boton {
                     visible: app.editIndex >= 0
-                    texto: editor.confirmarBorrar ? "TOCÁ OTRA VEZ PARA BORRAR" : "BORRAR LUGAR"
+                    texto: editor.confirmarBorrar ? "CONFIRMAR BORRAR" : "BORRAR"
+                    nombreAccesible: editor.confirmarBorrar ? "Confirmar: borrar este lugar" : "Borrar este lugar"
                     onClick: {
                         if (!editor.confirmarBorrar) {
                             editor.confirmarBorrar = true
-                            app.hablar("Tocá otra vez para borrar")
+                            app.hablar("Doble toque otra vez para borrar")
                             return
                         }
                         let l = app.lugares.slice()
@@ -918,6 +872,7 @@ ApplicationWindow {
 
                 Boton {
                     texto: "VOLVER"
+                    nombreAccesible: "Volver a la lista de lugares"
                     onClick: { app.vista = 0; app.hablar("Lista de lugares") }
                 }
             }
@@ -929,13 +884,7 @@ ApplicationWindow {
             id: viaje
             anchors.fill: parent
             visible: app.vista === 2
-            color: app.fondoClaro ? "white" : "black"
-            property color tinta: app.fondoClaro ? "black" : "white"
-
-            MouseArea {
-                anchors.fill: parent
-                onPressed: (mouse) => { app.despertarPantalla(); mouse.accepted = false }
-            }
+            color: "black"
 
             Column {
                 x: app.margen
@@ -943,49 +892,31 @@ ApplicationWindow {
                 width: parent.width - app.margen * 2
                 spacing: app.fs * 0.5
 
-                Texto {
-                    text: app.pasado ? "¡TE PASASTE!"
-                          : (app.alarma ? "¡BAJATE!"
-                             : (app.llego ? "Llegaste a" : (app.simulando ? "SIMULANDO viaje a" : "Viajando a")))
-                    color: viaje.tinta
-                    font.pixelSize: (app.alarma || app.pasado) ? app.fs * 2.2 : app.fs
+                Info {
+                    texto: (app.pasado ? "¡TE PASASTE!\n" : (app.alarma ? "¡BAJATE!\n" : (app.llego ? "LLEGASTE\n" : "")))
+                           + app.nombreDestino()
+                    tamTexto: app.alerta ? app.fs * 1.6 : app.fs * 1.3
+                    voz: app.pasado ? "Te pasaste de " + app.nombreDestino()
+                         : (app.alarma ? "Bajate. Llegando a " + app.nombreDestino()
+                            : (app.llego ? "Llegaste a " + app.nombreDestino()
+                               : (app.simulando ? "Simulando viaje a " : "Viajando a ") + app.nombreDestino()))
                 }
-                Texto {
-                    text: app.nombreDestino()
-                    color: viaje.tinta
-                    font.pixelSize: app.fs * 1.6
-                    property string voz: app.pasado ? "Te pasaste de " + app.nombreDestino()
-                                         : (app.llego ? "Llegaste a " + app.nombreDestino() : "Destino: " + app.nombreDestino())
-                }
-                Item { width: 1; height: app.fs * 0.5 }
-                Texto {
+                Info {
                     visible: !app.llego || app.pasado
-                    text: app.posActual ? (app.pasado ? "Ya estás a" : "Faltan") : "Buscando GPS…"
-                    color: app.fondoClaro ? "black" : "#ddd"
+                    texto: app.posActual ? app.textoDist(app.distDestino) : "Buscando GPS"
+                    tamTexto: app.fs * 2
+                    voz: !app.posActual ? "Buscando el GPS"
+                         : (app.pasado ? "Ya estás a " + app.textoDist(app.distDestino) + " de " + app.nombreDestino()
+                                       : "Faltan " + app.textoDist(app.distDestino))
                 }
-                Texto {
+                Info {
                     visible: (!app.llego || app.pasado) && app.posActual !== null
-                    text: app.textoDist(app.distDestino)
-                    color: viaje.tinta
-                    font.pixelSize: app.fs * 2.2
-                    property string voz: app.pasado
-                                         ? "Ya estás a " + app.textoDist(app.distDestino) + " de " + app.nombreDestino()
-                                         : "Faltan " + app.textoDist(app.distDestino)
-                }
-                Texto {
-                    visible: (!app.llego || app.pasado) && app.posActual !== null
-                    text: (app.velocidad >= 0 ? Math.round(app.velocidad) + " km/h   " : "")
-                          + (app.precision >= 0 ? "GPS ±" + Math.round(app.precision) + " m" : "")
-                    color: app.fondoClaro ? "black" : (app.precision > app.precisionMinima ? "#ffd400" : "#bbb")
-                    font.pixelSize: app.fs * 0.8
-                    property string voz: (app.velocidad >= 0 ? "Velocidad " + Math.round(app.velocidad) + " kilómetros por hora. " : "")
-                                         + (app.precision >= 0 ? "Precisión del GPS " + Math.round(app.precision) + " metros" : "")
-                }
-                Texto {
-                    visible: !app.fondoClaro && !app.llego
-                    text: "Dejá la app abierta. La pantalla baja el brillo sola; tocala para verla."
-                    color: "#999"
-                    font.pixelSize: app.fs * 0.7
+                    texto: (app.velocidad >= 0 ? Math.round(app.velocidad) + " km/h" : "")
+                           + (app.velocidad >= 0 && app.precision >= 0 ? "   " : "")
+                           + (app.precision >= 0 ? "±" + Math.round(app.precision) + " m" : "")
+                    tamTexto: app.fs * 0.9
+                    voz: (app.velocidad >= 0 ? "Velocidad " + Math.round(app.velocidad) + " kilómetros por hora. " : "")
+                         + (app.precision >= 0 ? "Precisión del GPS " + Math.round(app.precision) + " metros" : "")
                 }
             }
 
@@ -996,66 +927,36 @@ ApplicationWindow {
                 width: parent.width - app.margen * 2
                 spacing: app.fs * 0.5
 
-                Rectangle {
-                    id: btnListo
+                Boton {
                     visible: app.alarma
-                    width: parent.width
-                    height: app.fs * 4
-                    radius: app.fs * 0.4
-                    color: "black"
-                    property string voz: "Listo, ya me bajo, botón"
-                    function activar() { app.pararAlarma() }
-                    Text {
-                        anchors.centerIn: parent
-                        text: "LISTO, YA ME BAJO"
-                        color: "white"
-                        font.pixelSize: app.fs * 1.2
-                        font.bold: true
-                    }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Listo, ya me bajo"
-                    Accessible.focusable: true
-                    Accessible.onPressAction: app.pararAlarma()
-                    MouseArea { anchors.fill: parent; onClicked: app.pararAlarma() }
+                    height: app.fs * 5
+                    texto: "LISTO, YA ME BAJO"
+                    tamTexto: app.fs * 1.2
+                    onClick: app.pararAlarma()
                 }
 
-                Rectangle {
-                    id: btnEntendido
+                Boton {
                     visible: app.pasado && !app.pasadoVisto
-                    width: parent.width
-                    height: app.fs * 4
-                    radius: app.fs * 0.4
-                    color: "black"
-                    property string voz: "Entendido, botón. Corta la alarma; te sigo diciendo la distancia cada 500 metros"
-                    function activar() { app.entendido() }
-                    Text {
-                        anchors.centerIn: parent
-                        text: "ENTENDIDO"
-                        color: "white"
-                        font.pixelSize: app.fs * 1.2
-                        font.bold: true
-                    }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Entendido"
-                    Accessible.focusable: true
-                    Accessible.onPressAction: app.entendido()
-                    MouseArea { anchors.fill: parent; onClicked: app.entendido() }
+                    height: app.fs * 5
+                    texto: "ENTENDIDO"
+                    tamTexto: app.fs * 1.2
+                    nombreAccesible: "Entendido. Corta la alarma; te sigo diciendo la distancia cada 500 metros"
+                    onClick: app.entendido()
                 }
 
                 Boton {
                     visible: !app.alarma
                     texto: "TERMINAR VIAJE"
-                    principal: app.llego && !app.pasado
                     onClick: app.terminarViaje()
                 }
             }
         }
     }
 
-    // Modo exploración (ver Exploracion.qml): igual que hegel
+    // Modo exploración (ver Exploracion.qml), siempre activo como en hegel
     Exploracion {
         id: exploracion
-        activo: app.modoExploracion
+        activo: true
         raiz: xApp
         principal: app
         fs: app.fs

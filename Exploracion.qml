@@ -413,37 +413,10 @@ Item {
         id: marco
         visible: false
         color: "transparent"
-        border.color: "#ff8800"
-        border.width: 4
+        border.color: "white"
+        border.width: 3
         radius: 6
         Accessible.ignored: true
     }
 
-    // Lo último que se dijo (para ver qué se habría dicho si no hay voz)
-    onDichoChanged: if (dicho !== "") tDicho2.restart()
-    Timer { id: tDicho2; interval: 5000; onTriggered: ex.dicho = "" }
-    Rectangle {
-        visible: ex.dicho !== ""
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: ex.fs * 0.5
-        height: tDicho.implicitHeight + ex.fs
-        radius: ex.fs * 0.4
-        color: "#f0202020"
-        border.color: "#ff8800"
-        border.width: 3
-        Accessible.ignored: true
-        Text {
-            id: tDicho
-            x: ex.fs * 0.5; y: ex.fs * 0.5
-            width: parent.width - ex.fs
-            wrapMode: Text.WordWrap
-            text: "🔊 " + ex.dicho
-            color: "white"
-            font.pixelSize: ex.fs * 0.9
-            font.bold: true
-            Accessible.ignored: true
-        }
-    }
 }
