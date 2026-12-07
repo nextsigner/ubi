@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import QtCore
-import QtPositioning
 
 // ubi: avisos de bajada para colectivo y ómnibus.
 // Guardás 3 o 4 lugares (rutas, puentes, caminos), elegís a cuál vas
@@ -52,12 +51,19 @@ ApplicationWindow {
         property string lugaresJson: "[]"
     }
 
-    PositionSource {
-        id: gps
-        active: !app.hayDispositivo || dispositivo.ubicacion === 1
-        updateInterval: 2000
-        preferredPositioningMethods: PositionSource.SatellitePositioningMethods
-        onPositionChanged: app.procesarPosicion()
+    // El GPS está en Gps.qml: si falla, ubi abre igual y avisa
+    property bool sinGps: gpsLoader.status === Loader.Error
+    property bool gpsConError: gpsLoader.status === Loader.Ready && gpsLoader.item.hayError
+    Loader {
+        id: gpsLoader
+        source: "Gps.qml"
+        onLoaded: item.fix.connect(app.procesarPosicion)
+    }
+    Binding {
+        target: gpsLoader.item
+        property: "active"
+        value: !app.hayDispositivo || dispositivo.ubicacion === 1
+        when: gpsLoader.status === Loader.Ready
     }
 
     // Alarma: repite vibración y voz hasta que se toque "LISTO"
@@ -97,7 +103,7 @@ ApplicationWindow {
     Component.onCompleted: {
         cargar()
         if (hayDispositivo && dispositivo.ubicacion !== 1)
-            dispositivo.pedirUbicacion()
+            Qt.callLater(function() { dispositivo.pedirUbicacion() })
     }
 
     // ---------- Funciones ----------
@@ -126,11 +132,18 @@ ApplicationWindow {
         dispositivo.brillo(-1)
     }
 
-    function coord(l) { return QtPositioning.coordinate(l.lat, l.lon) }
+    // Distancia en metros entre dos puntos (fórmula del haversine)
+    function metros(lat1, lon1, lat2, lon2) {
+        let r = 6371000, rad = Math.PI / 180
+        let dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad
+        let a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+              + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2)
+        return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    }
 
     function distanciaA(i) {
         if (!posActual || i < 0 || i >= lugares.length) return -1
-        return posActual.distanceTo(coord(lugares[i]))
+        return metros(posActual.lat, posActual.lon, lugares[i].lat, lugares[i].lon)
     }
 
     function textoDist(m) {
@@ -153,12 +166,10 @@ ApplicationWindow {
         return { lat: lat, lon: lon }
     }
 
-    function procesarPosicion() {
-        let p = gps.position
-        if (!p.latitudeValid || !p.longitudeValid) return
-        precision = p.horizontalAccuracyValid ? p.horizontalAccuracy : -1
-        velocidad = p.speedValid ? p.speed * 3.6 : -1
-        posActual = p.coordinate
+    function procesarPosicion(lat, lon, prec, vel) {
+        precision = prec
+        velocidad = vel
+        posActual = { lat: lat, lon: lon }
 
         if (vista !== 2 || destino < 0 || llego) return
         let d = distanciaA(destino)
@@ -244,6 +255,7 @@ ApplicationWindow {
     component Boton: Rectangle {
         id: b
         property string texto: ""
+        property string nombreAccesible: texto
         property bool principal: false
         property bool habilitado: true
         signal click()
@@ -266,7 +278,7 @@ ApplicationWindow {
             horizontalAlignment: Text.AlignHCenter
         }
         Accessible.role: Accessible.Button
-        Accessible.name: b.texto
+        Accessible.name: b.nombreAccesible
         Accessible.focusable: true
         Accessible.onPressAction: if (b.habilitado) b.click()
         MouseArea {
@@ -320,10 +332,12 @@ ApplicationWindow {
 
             Texto {
                 text: {
+                    if (app.sinGps)
+                        return "Este Runik no tiene GPS (falta Qt Positioning). Actualizá Runik."
                     if (app.hayDispositivo && dispositivo.ubicacion === 2)
                         return "Sin permiso de ubicación"
                     if (!app.posActual)
-                        return gps.sourceError !== PositionSource.NoError
+                        return app.gpsConError
                                 ? "El GPS no responde. Revisá que la ubicación esté prendida."
                                 : "Buscando GPS…"
                     return "GPS listo" + (app.precision >= 0 ? " (precisión " + Math.round(app.precision) + " m)" : "")
@@ -393,7 +407,7 @@ ApplicationWindow {
                         anchors.rightMargin: app.fs * 0.4
                         anchors.verticalCenter: parent.verticalCenter
                         texto: "Editar"
-                        Accessible.name: "Editar " + fila.lugar.nombre
+                        nombreAccesible: "Editar " + fila.lugar.nombre
                         onClick: app.abrirEditor(fila.index)
                     }
                 }
@@ -462,8 +476,8 @@ ApplicationWindow {
                 texto: app.posActual ? "USAR DONDE ESTOY AHORA" : "USAR DONDE ESTOY (esperando GPS…)"
                 habilitado: app.posActual !== null
                 onClick: {
-                    editor.lat = app.posActual.latitude
-                    editor.lon = app.posActual.longitude
+                    editor.lat = app.posActual.lat
+                    editor.lon = app.posActual.lon
                     editor.mensaje = app.precision >= 0
                             ? "Tomado con precisión de " + Math.round(app.precision) + " m"
                             : "Ubicación tomada"
@@ -513,7 +527,7 @@ ApplicationWindow {
                 Boton {
                     width: app.fs * 2.6
                     texto: "−"
-                    Accessible.name: "Menos distancia"
+                    nombreAccesible: "Menos distancia"
                     onClick: editor.radio = Math.max(100, editor.radio - 100)
                 }
                 Texto {
@@ -528,7 +542,7 @@ ApplicationWindow {
                 Boton {
                     width: app.fs * 2.6
                     texto: "+"
-                    Accessible.name: "Más distancia"
+                    nombreAccesible: "Más distancia"
                     onClick: editor.radio = Math.min(3000, editor.radio + 100)
                 }
             }
