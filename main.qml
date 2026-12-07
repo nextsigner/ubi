@@ -31,6 +31,9 @@ ApplicationWindow {
     property var posActual: null
     property real precision: -1
     property real velocidad: -1    // km/h
+    // 0 nada, 1 esperando GPS para un lugar nuevo, 2 esperando GPS para el editor
+    property int esperandoCaptura: 0
+    readonly property real precisionCaptura: 60   // metros
 
     // Viaje
     property int destino: -1
@@ -59,7 +62,7 @@ ApplicationWindow {
     Binding {
         target: app.gpsObj
         property: "active"
-        value: !app.hayDispositivo || dispositivo.ubicacion === 1
+        value: !app.hayDispositivo || dispositivo.ubicacion !== 2
         when: app.gpsObj !== null
     }
 
@@ -116,6 +119,8 @@ ApplicationWindow {
             soltarPantalla()
         }
     }
+
+    onVistaChanged: esperandoCaptura = 0
 
     Component.onCompleted: {
         cargar()
@@ -189,6 +194,13 @@ ApplicationWindow {
         velocidad = vel
         posActual = { lat: lat, lon: lon }
 
+        if (esperandoCaptura !== 0 && prec >= 0 && prec <= precisionCaptura) {
+            let modo = esperandoCaptura
+            esperandoCaptura = 0
+            if (modo === 1) capturarNuevo()
+            else capturarEnEditor()
+        }
+
         if (vista !== 2 || destino < 0 || llego) return
         let d = distanciaA(destino)
         distDestino = d
@@ -253,6 +265,42 @@ ApplicationWindow {
             ponerBrillo(-1)
             tBrillo.restart()
         }
+    }
+
+    // Guarda donde estoy: abre el editor con la ubicación ya puesta
+    function capturarNuevo() {
+        abrirEditor(-1)
+        tfNombre.text = "Lugar " + (lugares.length + 1)
+        capturarEnEditor()
+    }
+
+    function capturarEnEditor() {
+        editor.lat = posActual.lat
+        editor.lon = posActual.lon
+        editor.mensaje = "Ubicación tomada" + (precision >= 0 ? " (precisión " + Math.round(precision) + " m)" : "")
+                + ". Cambiale el nombre y tocá GUARDAR."
+        vibrar(300)
+        decir("Ubicación tomada")
+    }
+
+    function pedirCaptura(modo) {
+        if (esperandoCaptura !== 0) {   // segundo toque: cancelar
+            esperandoCaptura = 0
+            return
+        }
+        if (posActual && precision >= 0 && precision <= precisionCaptura) {
+            if (modo === 1) capturarNuevo()
+            else capturarEnEditor()
+        } else {
+            esperandoCaptura = modo
+            decir("Esperando el GPS")
+        }
+    }
+
+    function textoCaptura(modo) {
+        if (esperandoCaptura === modo)
+            return "ESPERANDO GPS…" + (precision >= 0 ? " (±" + Math.round(precision) + " m)" : "") + "\nTocá para cancelar"
+        return modo === 1 ? "GUARDAR DONDE ESTOY AHORA" : "USAR DONDE ESTOY AHORA"
     }
 
     function abrirEditor(i) {
@@ -435,8 +483,14 @@ ApplicationWindow {
 
             Boton {
                 visible: app.lugares.length < app.maxLugares
-                texto: "+ AGREGAR LUGAR"
-                principal: true
+                texto: app.textoCaptura(1)
+                principal: app.esperandoCaptura !== 1
+                onClick: app.pedirCaptura(1)
+            }
+
+            Boton {
+                visible: app.lugares.length < app.maxLugares
+                texto: "AGREGAR CON COORDENADAS"
                 onClick: app.abrirEditor(-1)
             }
 
@@ -493,16 +547,8 @@ ApplicationWindow {
             }
 
             Boton {
-                texto: app.posActual ? "USAR DONDE ESTOY AHORA" : "USAR DONDE ESTOY (esperando GPS…)"
-                habilitado: app.posActual !== null
-                onClick: {
-                    editor.lat = app.posActual.lat
-                    editor.lon = app.posActual.lon
-                    editor.mensaje = app.precision >= 0
-                            ? "Tomado con precisión de " + Math.round(app.precision) + " m"
-                            : "Ubicación tomada"
-                    app.vibrar(150)
-                }
+                texto: app.textoCaptura(2)
+                onClick: app.pedirCaptura(2)
             }
 
             Texto {

@@ -8,7 +8,7 @@ PositionSource {
     signal fix(real lat, real lon, real precision, real velocidad)
     property bool hayError: sourceError !== PositionSource.NoError
     updateInterval: 2000
-    preferredPositioningMethods: PositionSource.SatellitePositioningMethods
+    preferredPositioningMethods: PositionSource.AllPositioningMethods
     onPositionChanged: {
         let p = gps.position
         if (!p.latitudeValid || !p.longitudeValid)
