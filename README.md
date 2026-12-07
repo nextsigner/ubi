@@ -21,6 +21,18 @@ Dejá la app abierta: la pantalla no se apaga y baja el brillo sola a los 20 seg
 
 Necesita una versión de Runik con el objeto `dispositivo` y QtPositioning (ver `DISPOSITIVO.md` en Runik).
 
+## Perfiles y categorías
+Cada perfil (por ahora **Ricardo**) tiene sus propios sitios, guardados en `perfilesJson`. Hay dos categorías:
+- **Sitio**: origen o destino final. Se elige para viajar y avisa para bajarse (y si te pasaste).
+- **Lugar de paso**: no se elige como destino. Durante cualquier viaje avisa una vez *"Estamos en …"* con dos vibraciones cortas.
+
+Precargados en Ricardo (coordenadas de OpenStreetMap):
+- **Puente Saavedra** (sitio): parada de General Paz y Av. Cabildo / Maipú, `-34.5392635, -58.4756386`.
+- **Liniers** (lugar de paso): parada General Paz y Rivadavia, `-34.6398777, -58.5299775`.
+
+**VER SITIOS** muestra todos, de las dos categorías, en una lista a pantalla completa.
+La simulación pasa por los lugares de paso antes de llegar al sitio elegido.
+
 ## Accesibilidad: pensada para usarla sin mirar
 Pantalla completa, todo negro con bordes blancos de 1 px y texto blanco, sin textos explicativos.
 El **modo exploración** (`Exploracion.qml`, el de hegel adaptado) está siempre activo, con o sin TalkBack

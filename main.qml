@@ -13,6 +13,10 @@ import QtCore
 // (Exploracion.qml): un dedo dice qué hay debajo, doble toque activa, dos dedos desplazan.
 // Cada control tiene "property string voz" y "function activar()".
 // Todo negro, bordes blancos de 1 px y texto blanco, sin textos explicativos.
+//
+// Perfiles: cada perfil (por ahora "Ricardo") tiene sus sitios. Categorías:
+//   "sitio": origen o destino (se elige para viajar, avisa para bajarse).
+//   "lugar": lugar de paso; durante el viaje solo avisa "Estamos en ...".
 
 ApplicationWindow {
     id: app
@@ -32,7 +36,10 @@ ApplicationWindow {
     readonly property bool hayTalkback: hayVoz && accesibilidad.talkback === true
 
     property var lugares: []
-    property int vista: 0          // 0 lista, 1 editar, 2 viaje
+    property int vista: 0          // 0 inicio, 1 editar, 2 viaje, 3 lista de sitios
+    property int vistaAnterior: 0  // a dónde vuelve el editor
+    property var perfiles: ({})    // { "Ricardo": [ {nombre, lat, lon, radio, categoria} ] }
+    property var enLugar: ({})     // lugares de paso en los que estamos ahora (por nombre)
     property int editIndex: -1     // -1 = lugar nuevo
 
     // GPS
@@ -64,13 +71,12 @@ ApplicationWindow {
     // Simulación de viaje (sin moverse): un colectivo de mentira va hacia el destino y sigue de largo
     property bool modoSimular: false   // esperando que se toque el destino
     property bool simulando: false
-    property real simOrigenLat: 0
-    property real simOrigenLon: 0
+    property var simPuntos: []         // recorrido: origen, lugares de paso, destino
     property real simLargo: 0          // metros del origen al destino
     property real simRecorrido: 0      // metros recorridos
     property string mensajeSim: ""
 
-    readonly property int maxLugares: 8
+    readonly property int maxLugares: 30
     readonly property real precisionMinima: 150   // metros: con peor precisión no se avisa
 
     readonly property bool alerta: vista === 2 && (alarma || pasado)
@@ -78,7 +84,10 @@ ApplicationWindow {
     Settings {
         id: datos
         category: "ubi"
-        property string lugaresJson: "[]"
+        property string lugaresJson: "[]"      // versión vieja (sin perfiles): se pasa a Ricardo
+        property string perfilesJson: ""
+        property string perfilActual: "Ricardo"
+        property int semillas: 0               // sitios precargados ya agregados
     }
 
     // El GPS está en Gps.qml: si falla, ubi abre igual y avisa
@@ -162,6 +171,7 @@ ApplicationWindow {
         if (vista !== 0) {
             close.accepted = false
             if (vista === 2) terminarViaje()
+            else if (vista === 1) vista = vistaAnterior
             else vista = 0
         } else {
             soltarPantalla()
@@ -188,18 +198,71 @@ ApplicationWindow {
 
     // ---------- Funciones ----------
 
+    function leerJson(t, def) {
+        try { let v = JSON.parse(t); return v === null || v === undefined ? def : v } catch (e) { return def }
+    }
+
     function cargar() {
-        try {
-            let l = JSON.parse(datos.lugaresJson)
-            lugares = Array.isArray(l) ? l : []
-        } catch (e) {
-            lugares = []
+        let p = datos.perfilesJson !== "" ? leerJson(datos.perfilesJson, null) : null
+        if (!p || typeof p !== "object") {
+            // Primera vez con perfiles: los lugares de antes pasan al perfil Ricardo como "sitio"
+            p = {}
+            let viejos = leerJson(datos.lugaresJson, [])
+            p["Ricardo"] = Array.isArray(viejos) ? viejos : []
         }
+        if (!p[datos.perfilActual]) datos.perfilActual = Object.keys(p).length ? Object.keys(p)[0] : "Ricardo"
+        if (!p[datos.perfilActual]) p[datos.perfilActual] = []
+        for (let k in p)
+            for (let i = 0; i < p[k].length; i++)
+                if (p[k][i].categoria !== "lugar") p[k][i].categoria = "sitio"
+        sembrarRicardo(p)
+        perfiles = p
+        lugares = p[datos.perfilActual]
+        datos.perfilesJson = JSON.stringify(p)
+    }
+
+    // Sitios precargados del perfil Ricardo (coordenadas de OpenStreetMap)
+    function sembrarRicardo(p) {
+        if (datos.semillas >= 1) return
+        if (!p["Ricardo"]) p["Ricardo"] = []
+        let r = p["Ricardo"]
+        function poner(n) {
+            for (let i = 0; i < r.length; i++)
+                if (r[i].nombre.toLowerCase() === n.nombre.toLowerCase()) {
+                    r[i].lat = n.lat; r[i].lon = n.lon; r[i].categoria = n.categoria
+                    return
+                }
+            r.push(n)
+        }
+        // Parada del 28 en General Paz y Av. Cabildo / Maipú
+        poner({ nombre: "Puente Saavedra", lat: -34.5392635, lon: -58.4756386, radio: 500, categoria: "sitio" })
+        // Parada General Paz y Rivadavia
+        poner({ nombre: "Liniers", lat: -34.6398777, lon: -58.5299775, radio: 400, categoria: "lugar" })
+        datos.semillas = 1
     }
 
     function guardar(l) {
-        datos.lugaresJson = JSON.stringify(l)
+        let p = perfiles
+        p[datos.perfilActual] = l
+        perfiles = p
+        datos.perfilesJson = JSON.stringify(p)
         lugares = l
+    }
+
+    function esLugarDePaso(i) { return i >= 0 && i < lugares.length && lugares[i].categoria === "lugar" }
+    function nombreCategoria(l) { return l.categoria === "lugar" ? "lugar de paso" : "sitio" }
+    function cantidad(cat) {
+        let n = 0
+        for (let i = 0; i < lugares.length; i++) if ((lugares[i].categoria === "lugar") === (cat === "lugar")) n++
+        return n
+    }
+
+    function abrirLista(simular) {
+        vista = 3
+        modoSimular = simular
+        lista3.contentY = 0
+        hablar((simular ? "Elegí el sitio para simular el viaje. " : "Lista de sitios. ")
+               + cantidad("sitio") + " sitios y " + cantidad("lugar") + " lugares de paso")
     }
 
     function vibrar(ms) { if (hayDispositivo) dispositivo.vibrar(ms) }
@@ -265,63 +328,96 @@ ApplicationWindow {
     }
 
     function tocarLugar(i) {
+        if (esLugarDePaso(i)) {
+            hablar(lugares[i].nombre + " es un lugar de paso: te aviso cuando pases, pero no se elige como destino")
+            return
+        }
         if (modoSimular) iniciarSimulacion(i)
         else iniciarViaje(i)
     }
 
-    // Arranca desde donde estoy; si no hay GPS, desde otro lugar guardado
+    // Arranca desde donde estoy (o desde otro sitio si no hay GPS), pasa por los
+    // lugares de paso (del más cercano al más lejano) y llega al sitio elegido.
     function iniciarSimulacion(i) {
         modoSimular = false
         let origen = null
         if (posActual) origen = { lat: posActual.lat, lon: posActual.lon }
         else {
             for (let k = 0; k < lugares.length; k++)
-                if (k !== i) { origen = lugares[k]; break }
+                if (k !== i && !esLugarDePaso(k)) { origen = lugares[k]; break }
         }
         if (!origen) {
-            mensajeSim = "Para simular hace falta GPS o otro lugar guardado como salida."
+            mensajeSim = "Para simular hace falta GPS o otro sitio guardado como salida."
             hablar(mensajeSim)
             return
         }
-        let d = metros(origen.lat, origen.lon, lugares[i].lat, lugares[i].lon)
-        if (d <= lugares[i].radio * 1.2) {
-            mensajeSim = "Estás muy cerca de " + lugares[i].nombre + " para simular el viaje."
+        let dest = lugares[i]
+        if (metros(origen.lat, origen.lon, dest.lat, dest.lon) <= dest.radio * 1.2) {
+            mensajeSim = "Estás muy cerca de " + dest.nombre + " para simular el viaje."
             hablar(mensajeSim)
             return
+        }
+        let paso = []
+        for (let k = 0; k < lugares.length; k++)
+            if (esLugarDePaso(k)) paso.push(lugares[k])
+        paso.sort(function(a, b) { return metros(origen.lat, origen.lon, a.lat, a.lon) - metros(origen.lat, origen.lon, b.lat, b.lon) })
+        let pts = [{ lat: origen.lat, lon: origen.lon, radio: 0 }]
+        for (let k = 0; k < paso.length; k++) pts.push({ lat: paso[k].lat, lon: paso[k].lon, radio: paso[k].radio })
+        pts.push({ lat: dest.lat, lon: dest.lon, radio: dest.radio })
+        let largo = 0
+        for (let k = 0; k < pts.length; k++) {
+            pts[k].acum = largo
+            if (k + 1 < pts.length) largo += metros(pts[k].lat, pts[k].lon, pts[k + 1].lat, pts[k + 1].lon)
         }
         mensajeSim = ""
-        simOrigenLat = origen.lat
-        simOrigenLon = origen.lon
-        simLargo = d
+        simPuntos = pts
+        simLargo = largo
         simRecorrido = 0
         simulando = true
         iniciarViaje(i)
         tSim.start()
     }
 
-    // El colectivo de mentira va en línea recta y sigue de largo después del destino.
+    // Posición a "s" metros del origen sobre el recorrido (después del final sigue derecho)
+    function puntoSim(s) {
+        let pts = simPuntos
+        let k = 0
+        while (k + 2 < pts.length && s > pts[k + 1].acum) k++
+        let a = pts[k], b = pts[k + 1]
+        let tramo = Math.max(1, b.acum - a.acum)
+        let f = (s - a.acum) / tramo
+        return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f }
+    }
+
+    // El colectivo de mentira sigue de largo después del destino.
     // Si se toca LISTO antes de pasarse, se simula que te bajaste.
     function pasoSimulacion() {
         if (destino < 0) { tSim.stop(); return }
         if (llego && !pasado) {
             tSim.stop()
-            hablar("Simulación: te bajaste. Tocá terminar viaje para volver.")
+            hablar("Simulación: te bajaste. Doble toque en terminar viaje para volver.")
             return
         }
-        let l = lugares[destino]
-        let falta = simLargo - simRecorrido
-        // Lejos va rápido; en los últimos 3 radios y después del destino va a 108 km/h
-        let paso = falta > l.radio * 3 ? Math.max(150, (falta - l.radio * 3) / 8) : 30
-        if (falta > 0 && paso > falta) paso = falta     // pasa justo por el destino
+        // Próximo punto del recorrido (lugar de paso o destino)
+        let prox = null
+        for (let k = 1; k < simPuntos.length; k++)
+            if (simPuntos[k].acum > simRecorrido) { prox = simPuntos[k]; break }
+        let paso = 30   // 108 km/h cerca de los puntos y después del destino
+        if (prox) {
+            let falta = prox.acum - simRecorrido
+            let cerca = prox.radio * 3
+            if (falta > cerca) paso = Math.max(150, (falta - cerca) / 8)
+            else paso = prox === simPuntos[simPuntos.length - 1] ? 30 : 60
+            if (paso > falta) paso = falta   // pasa justo por el punto
+        }
         simRecorrido += paso
         if (simRecorrido > simLargo + 2000) {
             tSim.stop()
             hablar("Fin de la simulación")
             return
         }
-        let f = simRecorrido / simLargo
-        procesarPosicion(simOrigenLat + (l.lat - simOrigenLat) * f,
-                         simOrigenLon + (l.lon - simOrigenLon) * f, 5, paso * 3.6)
+        let q = puntoSim(simRecorrido)
+        procesarPosicion(q.lat, q.lon, 5, paso * 3.6)
     }
 
     function procesarPosicion(lat, lon, prec, vel) {
@@ -340,6 +436,8 @@ ApplicationWindow {
         let d = distanciaA(destino)
         distDestino = d
         if (precision > precisionMinima) return
+
+        avisarLugaresDePaso()
 
         let radio = lugares[destino].radio
         if (d < distMin) distMin = d
@@ -372,7 +470,26 @@ ApplicationWindow {
         }
     }
 
+    // Durante el viaje: "Estamos en Liniers" al entrar en un lugar de paso (una vez por pasada)
+    function avisarLugaresDePaso() {
+        let e = enLugar
+        for (let k = 0; k < lugares.length; k++) {
+            if (!esLugarDePaso(k)) continue
+            let l = lugares[k]
+            let dl = metros(posActual.lat, posActual.lon, l.lat, l.lon)
+            if (!e[l.nombre] && dl <= l.radio) {
+                e[l.nombre] = true
+                vibrarPatron([0, 200, 150, 200])
+                hablar("Estamos en " + l.nombre)
+            } else if (e[l.nombre] && dl > l.radio * 2) {
+                e[l.nombre] = false
+            }
+        }
+        enLugar = e
+    }
+
     function iniciarViaje(i) {
+        enLugar = ({})
         destino = i
         distDestino = distanciaA(i)
         distMin = 1e9
@@ -487,12 +604,14 @@ ApplicationWindow {
     }
 
     function abrirEditor(i) {
+        if (vista !== 1) vistaAnterior = vista
         editIndex = i
         let l = i >= 0 ? lugares[i] : null
         tfNombre.text = l ? l.nombre : ""
         editor.lat = l ? l.lat : NaN
         editor.lon = l ? l.lon : NaN
         editor.radio = l ? l.radio : 500
+        editor.categoria = l ? l.categoria : "sitio"
         editor.confirmarBorrar = false
         editor.contentY = 0
         tfCoords.text = ""
@@ -604,7 +723,7 @@ ApplicationWindow {
         id: xApp
         anchors.fill: parent
 
-        // ---------- Vista 0: lista de lugares ----------
+        // ---------- Vista 0: inicio ----------
 
         Flickable {
             id: lista
@@ -641,18 +760,93 @@ ApplicationWindow {
                     onClick: dispositivo.pedirUbicacion()
                 }
 
+                Boton {
+                    texto: "PERFIL: " + datos.perfilActual.toUpperCase()
+                    nombreAccesible: "Perfil " + datos.perfilActual
+                                     + (Object.keys(app.perfiles).length > 1 ? ". Doble toque para cambiar de perfil" : "")
+                    onClick: {
+                        let ks = Object.keys(app.perfiles)
+                        if (ks.length < 2) { app.hablar("Perfil " + datos.perfilActual + ". Por ahora es el único perfil"); return }
+                        let i = (ks.indexOf(datos.perfilActual) + 1) % ks.length
+                        datos.perfilActual = ks[i]
+                        app.lugares = app.perfiles[ks[i]]
+                        app.hablar("Perfil " + ks[i])
+                    }
+                }
+
+                Boton {
+                    texto: "VER SITIOS (" + app.lugares.length + ")"
+                    nombreAccesible: "Ver la lista de sitios y lugares de paso. Hay " + app.lugares.length
+                    onClick: app.abrirLista(false)
+                }
+
+                Boton {
+                    visible: app.lugares.length < app.maxLugares
+                    texto: app.esperandoCaptura === 1
+                           ? "ESPERANDO GPS" + (app.precision >= 0 ? " ±" + Math.round(app.precision) + " m" : "")
+                           : "GUARDAR DONDE ESTOY"
+                    nombreAccesible: app.esperandoCaptura === 1
+                                     ? "Esperando el GPS para guardar este lugar. Doble toque para cancelar"
+                                     : "Guardar donde estoy ahora como un sitio nuevo"
+                    onClick: app.pedirCaptura(1)
+                }
+
+                Boton {
+                    visible: app.lugares.length < app.maxLugares
+                    texto: "AGREGAR CON COORDENADAS"
+                    nombreAccesible: "Agregar un sitio escribiendo o pegando sus coordenadas"
+                    onClick: app.abrirEditor(-1)
+                }
+
+                Boton {
+                    visible: app.cantidad("sitio") > 0
+                    texto: "SIMULAR UN VIAJE"
+                    nombreAccesible: "Simular un viaje. Después elegí el sitio donde te querés bajar"
+                    onClick: {
+                        app.mensajeSim = ""
+                        app.abrirLista(true)
+                    }
+                }
+
+                Boton {
+                    texto: "PROBAR VIBRACIÓN"
+                    nombreAccesible: "Probar la vibración"
+                    onClick: {
+                        app.vibrarPatron([0, 800, 300, 800])
+                        app.hablar(app.hayDispositivo ? "Así te voy a avisar" : "Esta versión de Runik no puede vibrar")
+                    }
+                }
+            }
+        }
+
+        // ---------- Vista 3: lista de sitios (pantalla completa) ----------
+
+        Flickable {
+            id: lista3
+            anchors.fill: parent
+            visible: app.vista === 3
+            contentHeight: col3.height + app.margen * 2
+            clip: true
+            Column {
+                id: col3
+                x: app.margen
+                y: app.margen
+                width: parent.width - app.margen * 2
+                spacing: app.fs * 0.5
+
                 Repeater {
                     model: app.lugares.length
                     delegate: Rectangle {
                         id: fila
                         required property int index
                         property var lugar: app.lugares[index]
-                        property string voz: lugar.nombre
+                        property bool dePaso: lugar.categoria === "lugar"
+                        property string voz: lugar.nombre + ", " + app.nombreCategoria(lugar)
                                              + (app.posActual ? ", a " + app.textoDist(app.distanciaA(index)) : "")
-                                             + ". Lugar " + (index + 1) + " de " + app.lugares.length
-                                             + (app.modoSimular ? ". Doble toque para simular el viaje" : ". Doble toque para viajar")
+                                             + ". " + (index + 1) + " de " + app.lugares.length
+                                             + (dePaso ? "" : (app.modoSimular ? ". Doble toque para simular el viaje" : ". Doble toque para viajar"))
                         function activar() { app.tocarLugar(fila.index) }
-                        width: col0.width
+                        width: col3.width
                         height: colFila.height + app.fs
                         radius: app.fs * 0.3
                         color: "black"
@@ -682,8 +876,7 @@ ApplicationWindow {
                             }
                             Text {
                                 width: parent.width
-                                visible: app.posActual !== null
-                                text: app.textoDist(app.distanciaA(fila.index))
+                                text: (fila.dePaso ? "de paso" : "sitio") + (app.posActual ? " · " + app.textoDist(app.distanciaA(fila.index)) : "")
                                 color: "white"
                                 font.pixelSize: app.fs * 0.9
                                 font.bold: true
@@ -705,43 +898,9 @@ ApplicationWindow {
                 }
 
                 Boton {
-                    visible: app.lugares.length < app.maxLugares
-                    texto: app.esperandoCaptura === 1
-                           ? "ESPERANDO GPS" + (app.precision >= 0 ? " ±" + Math.round(app.precision) + " m" : "")
-                           : "GUARDAR DONDE ESTOY"
-                    nombreAccesible: app.esperandoCaptura === 1
-                                     ? "Esperando el GPS para guardar este lugar. Doble toque para cancelar"
-                                     : "Guardar donde estoy ahora como un lugar nuevo"
-                    onClick: app.pedirCaptura(1)
-                }
-
-                Boton {
-                    visible: app.lugares.length < app.maxLugares
-                    texto: "AGREGAR CON COORDENADAS"
-                    nombreAccesible: "Agregar un lugar escribiendo o pegando sus coordenadas"
-                    onClick: app.abrirEditor(-1)
-                }
-
-                Boton {
-                    visible: app.lugares.length > 0
-                    texto: app.modoSimular ? "CANCELAR SIMULACIÓN" : "SIMULAR UN VIAJE"
-                    nombreAccesible: app.modoSimular
-                                     ? "Cancelar la simulación"
-                                     : "Simular un viaje. Después elegí el lugar donde te querés bajar"
-                    onClick: {
-                        app.mensajeSim = ""
-                        app.modoSimular = !app.modoSimular
-                        app.hablar(app.modoSimular ? "Elegí arriba el lugar donde te querés bajar" : "Simulación cancelada")
-                    }
-                }
-
-                Boton {
-                    texto: "PROBAR VIBRACIÓN"
-                    nombreAccesible: "Probar la vibración"
-                    onClick: {
-                        app.vibrarPatron([0, 800, 300, 800])
-                        app.hablar(app.hayDispositivo ? "Así te voy a avisar" : "Esta versión de Runik no puede vibrar")
-                    }
+                    texto: app.modoSimular ? "CANCELAR" : "VOLVER"
+                    nombreAccesible: app.modoSimular ? "Cancelar la simulación y volver" : "Volver al inicio"
+                    onClick: { app.vista = 0; app.hablar("Inicio") }
                 }
             }
         }
@@ -758,6 +917,7 @@ ApplicationWindow {
             property real lat: NaN
             property real lon: NaN
             property int radio: 500
+            property string categoria: "sitio"
             property bool confirmarBorrar: false
             property bool tieneUbicacion: !isNaN(lat) && !isNaN(lon)
 
@@ -770,8 +930,20 @@ ApplicationWindow {
 
                 Campo {
                     id: tfNombre
-                    nombreCampo: "nombre del lugar"
+                    nombreCampo: "nombre"
                     placeholderText: "Nombre"
+                }
+
+                Boton {
+                    texto: editor.categoria === "lugar" ? "LUGAR DE PASO" : "SITIO"
+                    nombreAccesible: (editor.categoria === "lugar"
+                                      ? "Categoría lugar de paso: solo aviso cuando pasás. "
+                                      : "Categoría sitio: origen o destino, aviso para bajarte. ")
+                                     + "Doble toque para cambiarla"
+                    onClick: {
+                        editor.categoria = editor.categoria === "lugar" ? "sitio" : "lugar"
+                        app.hablar(editor.categoria === "lugar" ? "Lugar de paso" : "Sitio")
+                    }
                 }
 
                 Boton {
@@ -842,11 +1014,12 @@ ApplicationWindow {
                                      : (tfNombre.text.trim() === "" ? "Guardar. Falta el nombre" : "Guardar. Falta la ubicación")
                     onClick: {
                         let l = app.lugares.slice()
-                        let nuevo = { nombre: tfNombre.text.trim(), lat: editor.lat, lon: editor.lon, radio: editor.radio }
+                        let nuevo = { nombre: tfNombre.text.trim(), lat: editor.lat, lon: editor.lon,
+                                      radio: editor.radio, categoria: editor.categoria }
                         if (app.editIndex >= 0) l[app.editIndex] = nuevo
                         else l.push(nuevo)
                         app.guardar(l)
-                        app.vista = 0
+                        app.vista = app.vistaAnterior
                         app.hablar(nuevo.nombre + " guardado")
                     }
                 }
@@ -865,15 +1038,15 @@ ApplicationWindow {
                         let n = l[app.editIndex].nombre
                         l.splice(app.editIndex, 1)
                         app.guardar(l)
-                        app.vista = 0
+                        app.vista = app.vistaAnterior
                         app.hablar(n + " borrado")
                     }
                 }
 
                 Boton {
                     texto: "VOLVER"
-                    nombreAccesible: "Volver a la lista de lugares"
-                    onClick: { app.vista = 0; app.hablar("Lista de lugares") }
+                    nombreAccesible: "Volver sin guardar"
+                    onClick: { app.vista = app.vistaAnterior; app.hablar(app.vistaAnterior === 3 ? "Lista de sitios" : "Inicio") }
                 }
             }
         }
