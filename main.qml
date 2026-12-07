@@ -52,18 +52,35 @@ ApplicationWindow {
     }
 
     // El GPS está en Gps.qml: si falla, ubi abre igual y avisa
-    property bool sinGps: gpsLoader.status === Loader.Error
-    property bool gpsConError: gpsLoader.status === Loader.Ready && gpsLoader.item.hayError
-    Loader {
-        id: gpsLoader
-        source: "Gps.qml"
-        onLoaded: item.fix.connect(app.procesarPosicion)
-    }
+    property var gpsObj: null
+    property string errorGps: ""
+    property bool sinGps: errorGps !== ""
+    property bool gpsConError: gpsObj !== null && gpsObj.hayError
     Binding {
-        target: gpsLoader.item
+        target: app.gpsObj
         property: "active"
         value: !app.hayDispositivo || dispositivo.ubicacion === 1
-        when: gpsLoader.status === Loader.Ready
+        when: app.gpsObj !== null
+    }
+
+    function crearGps() {
+        try {
+            let c = Qt.createComponent("Gps.qml")
+            if (c.status === Component.Ready) {
+                let o = c.createObject(app)
+                if (o) {
+                    o.fix.connect(app.procesarPosicion)
+                    gpsObj = o
+                    return
+                }
+                errorGps = "No se pudo crear el GPS"
+            } else {
+                errorGps = c.errorString()
+            }
+        } catch (e) {
+            errorGps = "" + e
+        }
+        console.log("ubi GPS: " + errorGps)
     }
 
     // Alarma: repite vibración y voz hasta que se toque "LISTO"
@@ -102,6 +119,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         cargar()
+        crearGps()
         if (hayDispositivo && dispositivo.ubicacion !== 1)
             Qt.callLater(function() { dispositivo.pedirUbicacion() })
     }
@@ -333,7 +351,9 @@ ApplicationWindow {
             Texto {
                 text: {
                     if (app.sinGps)
-                        return "Este Runik no tiene GPS (falta Qt Positioning). Actualizá Runik."
+                        return "El GPS no cargó: " + app.errorGps
+                                + (app.hayDispositivo && dispositivo.fuentesGps !== undefined
+                                   ? "\nFuentes de GPS: " + (dispositivo.fuentesGps.length ? dispositivo.fuentesGps.join(", ") : "ninguna") : "")
                     if (app.hayDispositivo && dispositivo.ubicacion === 2)
                         return "Sin permiso de ubicación"
                     if (!app.posActual)
