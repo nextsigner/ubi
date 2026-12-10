@@ -101,6 +101,11 @@ ApplicationWindow {
         value: !app.hayDispositivo || dispositivo.ubicacion !== 2
         when: app.gpsObj !== null
     }
+Settings{
+id: app
+property bool autoLoad: false
+Component.onCompleted: app.autoLoad=false
+}
 
     function crearGps() {
         try {
