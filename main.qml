@@ -102,9 +102,9 @@ ApplicationWindow {
         when: app.gpsObj !== null
     }
 Settings{
-id: app
+id: apps
 property bool autoLoad: false
-Component.onCompleted: app.autoLoad=false
+Component.onCompleted: apps.autoLoad=false
 }
 
     function crearGps() {
